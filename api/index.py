@@ -1,4 +1,4 @@
-"""Vercel Python serverless entrypoint for ML Code Audit & Data Leakage UI."""
+"""Vercel Python serverless handler for ML Code Audit & Data Leakage UI."""
 
 import ast
 import html
@@ -37,9 +37,9 @@ acc = accuracy_score(y_test, [0] * len(y_test))
 """.strip()
 
 
-def _audit_snippet(code_text: str) -> dict:
+def _audit_code(code_text: str) -> dict:
     findings = []
-    fit_lines: list[tuple[int, str]] = []
+    fit_calls: list[tuple[int, str]] = []
     split_lines: list[int] = []
     metrics_used: set[str] = set()
 
@@ -57,17 +57,13 @@ def _audit_snippet(code_text: str) -> dict:
 
     for node in ast.walk(tree):
         if isinstance(node, ast.Call):
-            func_name = ""
-            if isinstance(node.func, ast.Attribute):
-                func_name = node.func.attr
-                if func_name in ("fit_transform", "fit"):
-                    obj_name = node.func.value.id if isinstance(node.func.value, ast.Name) else "preprocessor"
-                    fit_lines.append((node.lineno, obj_name))
+            if isinstance(node.func, ast.Attribute) and node.func.attr in ("fit_transform", "fit"):
+                obj_name = node.func.value.id if isinstance(node.func.value, ast.Name) else "preprocessor"
+                fit_calls.append((node.lineno, obj_name))
             elif isinstance(node.func, ast.Name):
-                func_name = node.func.id
-                if func_name == "train_test_split":
+                if node.func.id == "train_test_split":
                     split_lines.append(node.lineno)
-                if func_name in (
+                elif node.func.id in (
                     "accuracy_score",
                     "f1_score",
                     "roc_auc_score",
@@ -75,12 +71,12 @@ def _audit_snippet(code_text: str) -> dict:
                     "precision_score",
                     "recall_score",
                 ):
-                    metrics_used.add(func_name)
+                    metrics_used.add(node.func.id)
 
     score = 100.0
-    if fit_lines and split_lines:
+    if fit_calls and split_lines:
         first_split = min(split_lines)
-        for line_no, obj_name in fit_lines:
+        for line_no, symbol in fit_calls:
             if line_no < first_split:
                 score -= 30.0
                 findings.append(
@@ -88,9 +84,9 @@ def _audit_snippet(code_text: str) -> dict:
                         "rule_id": "AST-001",
                         "severity": "CRITICAL",
                         "line_number": line_no,
-                        "symbol": obj_name,
-                        "message": f"Preprocessor '{obj_name}' fits on line {line_no} before split at line {first_split}.",
-                        "remediation": "Split data first, fit preprocessor only on training data, and transform test/val separately.",
+                        "symbol": symbol,
+                        "message": f"Preprocessor '{symbol}' fits on line {line_no} before split at line {first_split}.",
+                        "remediation": "Split data first, fit preprocessor only on training split, and transform test/validation separately.",
                     }
                 )
 
@@ -105,30 +101,28 @@ def _audit_snippet(code_text: str) -> dict:
                 "line_number": None,
                 "symbol": "accuracy_score",
                 "message": "Relies on accuracy_score without complementary imbalance/ranking metrics (f1_score, roc_auc_score, average_precision_score).",
-                "remediation": "Add F1, ROC-AUC, or PR-AUC alongside accuracy.",
+                "remediation": "Include F1, ROC-AUC, or PR-AUC alongside accuracy.",
             }
         )
 
     score = max(0.0, round(score, 2))
     grade = "A" if score >= 90 else "B" if score >= 80 else "C" if score >= 70 else "D"
-    passed_gate = score >= 90 and len(findings) == 0
-
     return {
         "target_path": "snippet.py",
         "overall_score": score,
         "grade": grade,
-        "passed_gate": passed_gate,
+        "passed_gate": score >= 90 and len(findings) == 0,
         "total_findings": len(findings),
         "findings": findings,
     }
 
 
-def _build_html(code_text: str, result_obj: dict | None = None) -> bytes:
+def _render_html(code_text: str, result_obj: dict | None = None) -> bytes:
     safe_code = html.escape(code_text)
-    result_html = ""
+    result_section = ""
     if result_obj is not None:
         pretty_json = html.escape(json.dumps(result_obj, indent=2))
-        result_html = f"""
+        result_section = f"""
         <div class="card">
           <h2>Audit Report (JSON)</h2>
           <pre>{pretty_json}</pre>
@@ -167,7 +161,7 @@ def _build_html(code_text: str, result_obj: dict | None = None) -> bytes:
         <button type="submit">Run Static AST Audit</button>
       </form>
     </div>
-    {result_html}
+    {result_section}
   </div>
   <script>
     const LEAKY = {json.dumps(DEFAULT_SNIPPET)};
@@ -184,7 +178,7 @@ def _build_html(code_text: str, result_obj: dict | None = None) -> bytes:
 
 class handler(BaseHTTPRequestHandler):
     def do_GET(self) -> None:
-        body = _build_html(DEFAULT_SNIPPET)
+        body = _render_html(DEFAULT_SNIPPET)
         self.send_response(200)
         self.send_header("Content-Type", "text/html; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
@@ -194,10 +188,9 @@ class handler(BaseHTTPRequestHandler):
     def do_POST(self) -> None:
         length = int(self.headers.get("Content-Length", "0") or "0")
         raw = self.rfile.read(length).decode("utf-8", errors="replace")
-        params = parse_qs(raw)
-        code_text = params.get("code", [DEFAULT_SNIPPET])[0]
-        report = _audit_snippet(code_text)
-        body = _build_html(code_text, report)
+        code_text = parse_qs(raw).get("code", [DEFAULT_SNIPPET])[0]
+        report = _audit_code(code_text)
+        body = _render_html(code_text, report)
         self.send_response(200)
         self.send_header("Content-Type", "text/html; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
