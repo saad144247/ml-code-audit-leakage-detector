@@ -4,6 +4,23 @@ import json
 from http.server import BaseHTTPRequestHandler
 from urllib.parse import parse_qs
 
+BRAND_SVG = """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="32" height="32" fill="none">
+  <rect width="64" height="64" rx="14" fill="#0f172a" stroke="#1d4ed8" stroke-width="2.5"/>
+  <path d="M32 11L48 17.5V31.5C48 42.4 41.2 50.8 32 54C22.8 50.8 16 42.4 16 31.5V17.5L32 11Z" fill="#1d4ed8" stroke="#60a5fa" stroke-width="2.2"/>
+  <circle cx="32" cy="32.5" r="7.5" stroke="#e0f2fe" stroke-width="2.6"/>
+  <path d="M32 21.5V25M32 40V43.5M21 32.5H24.5M39.5 32.5H43" stroke="#7dd3fc" stroke-width="2.4" stroke-linecap="round"/>
+</svg>"""
+
+FAVICON_DATA_URI = (
+    "data:image/svg+xml,"
+    "%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E"
+    "%3Crect width='64' height='64' rx='14' fill='%230f172a'/%3E"
+    "%3Cpath d='M32 11L48 17.5V31.5C48 42.4 41.2 50.8 32 54C22.8 50.8 16 42.4 16 31.5V17.5L32 11Z' fill='%231d4ed8' stroke='%2360a5fa' stroke-width='2.4'/%3E"
+    "%3Ccircle cx='32' cy='32.5' r='7.5' fill='none' stroke='%23e0f2fe' stroke-width='2.6'/%3E"
+    "%3Cpath d='M32 21.5V25M32 40V43.5M21 32.5H24.5M39.5 32.5H43' stroke='%237dd3fc' stroke-width='2.4' stroke-linecap='round'/%3E"
+    "%3C/svg%3E"
+)
+
 SAMPLES = {
     "leaky": """import pandas as pd
 from sklearn.preprocessing import StandardScaler
@@ -243,11 +260,14 @@ def _render_page(code_text: str, active_preset: str = "leaky", report: dict | No
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>ML Code Audit &amp; Data Leakage Detector</title>
+  <link rel="icon" type="image/svg+xml" href="{FAVICON_DATA_URI}" />
   <style>
     body {{ font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif; margin: 24px; background: #0b1120; color: #e2e8f0; }}
     .wrap {{ max-width: 980px; margin: auto; }}
     .card {{ background: #111827; border: 1px solid #1f2937; padding: 22px; border-radius: 12px; margin-bottom: 18px; }}
-    h1 {{ margin: 0 0 6px 0; color: #38bdf8; font-size: 24px; }}
+    .brand-row {{ display: flex; align-items: center; gap: 12px; margin-bottom: 8px; }}
+    .brand-logo {{ width: 34px; height: 34px; flex-shrink: 0; display: flex; align-items: center; justify-content: center; }}
+    h1 {{ margin: 0; color: #38bdf8; font-size: 24px; }}
     h2 {{ margin: 0 0 4px 0; font-size: 19px; color: #f8fafc; }}
     .sub {{ color: #94a3b8; margin: 0 0 16px 0; font-size: 14px; }}
     .presets {{ display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }}
@@ -279,7 +299,10 @@ def _render_page(code_text: str, active_preset: str = "leaky", report: dict | No
 <body>
   <div class="wrap">
     <div class="card">
-      <h1>ML Code Audit &amp; Data Leakage Detection Framework</h1>
+      <div class="brand-row">
+        <div class="brand-logo">{BRAND_SVG}</div>
+        <h1>ML Code Audit &amp; Data Leakage Detection Framework</h1>
+      </div>
       <p class="sub">Static AST &amp; pipeline hygiene scanner for data leakage, temporal split risks, and reproducibility.</p>
 
       <div class="presets">
